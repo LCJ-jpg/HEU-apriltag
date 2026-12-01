@@ -34,24 +34,24 @@ public :
         );
     }
 
-
-
-
 private:
-    //图像
+    //接受图像，
     rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub;
+    sensor_msgs::msg::Image::SharedPtr output_image_ptr = nullptr;
     void the_image_callback (const sensor_msgs::msg::Image::SharedPtr msg)
     {
-        RCLCPP_INFO(this->get_logger(), "I heard: '%s'", msg->header.frame_id.c_str());
-
+        RCLCPP_INFO(this->get_logger(), "I heard: '%s'", msg->header.frame_id.c_str()); 
+        cv_bridge::CvImagePtr cv_ptr = cv_bridge::toCvCopy(msg, "bgr8");
+        cv::Mat the_cvphoto = cv_ptr->image;
     }
 
     //标定
     rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr info_sub;
+    sensor_msgs::msg::CameraInfo::SharedPtr output_info_ptr = nullptr;
     void the_info_callback (const sensor_msgs::msg::CameraInfo::SharedPtr msg)
     {
         RCLCPP_INFO(this->get_logger(), "I heard: '%s'", msg->header.frame_id.c_str());
-
+        output_info_ptr = msg;
     }
 };
 

@@ -50,7 +50,7 @@ source install/setup.bash
 
 ```bash
 ros2 launch camera_frame source.launch.py source:=video \
-  video_path:="$PWD/media/test.mp4" \
+  video_path:="$PWD/media/test.avi" \
   camera_info_url:="file://$PWD/config/DA3113952.yaml"
 ```
 
