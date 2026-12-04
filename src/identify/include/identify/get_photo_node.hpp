@@ -1,5 +1,5 @@
-#ifndef __ GET_PHOTO_NODE
-#define __ GET_PHOTO_NODE
+#ifndef __GET_PHOTO_NODE
+#define __GET_PHOTO_NODE
 
 #include <memory>
 #include <rclcpp/rclcpp.hpp>

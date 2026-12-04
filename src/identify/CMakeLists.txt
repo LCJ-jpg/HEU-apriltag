@@ -9,32 +9,24 @@ endif()
 
 # find dependencies
 find_package(ament_cmake_auto REQUIRED)
-find_package(ament_cmake_auto REQUIRED)
-find_package(rclcpp REQUIRED)
-find_package(interfaces REQUIRED)
-find_package(rclcpp_components REQUIRED)
-find_package(sensor_msgs REQUIRED)
-find_package(std_msgs REQUIRED)
-find_package(camera_info_manager REQUIRED)
-find_package(cv_bridge REQUIRED)
-find_package(OpenCV REQUIRED COMPONENTS core imgproc videoio)
-ament_auto_find_build_dependencies()
+# uncomment the following section in order to fill in
+# further dependencies manually.
+# find_package(<dependency> REQUIRED)
+ament_auto_find_build_dependencies ()
 
-add_executable(get_photo_node src/get_photo_node.cpp)
+# ament_auto_add_executable(${EXEC_NAME} 
+#     src/get_photo_node.cpp
+#     src/identify_algorithm.cpp
 
-ament_target_dependencies(get_photo_node
-  rclcpp
-  rclcpp_components
-  sensor_msgs
-  std_msgs
-  camera_info_manager
-  cv_bridge
-  interfaces
+# )
+ament_auto_add_library(identify_component SHARED
+    src/get_photo_node.cpp
 )
 
-install(TARGETS
-  get_photo_node
-  DESTINATION lib/${PROJECT_NAME}
+rclcpp_components_register_node(
+    identify_component
+    PLUGIN "identify::GetPhotoNode"
+    EXECUTABLE get_photo
 )
 
 if(BUILD_TESTING)
@@ -49,4 +41,8 @@ if(BUILD_TESTING)
   ament_lint_auto_find_test_dependencies()
 endif()
 
-ament_package()
+ament_auto_package(
+  USE_SCOPED_HEADER_INSTALL_DIR
+  INSTALL_TO_SHARE
+  ../../config
+)
