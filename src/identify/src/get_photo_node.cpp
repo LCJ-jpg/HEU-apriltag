@@ -53,7 +53,9 @@ namespace identify
             }
             this->cboard =  cv::aruco::CharucoBoard::create(
             this->squares_x, this->squares_y, this->square_length_m, this->marker_length_m, this->dictionary);
-
+            double half_w = (this->squares_x * this->square_length_m) / 2.0;
+            double half_h = (this->squares_y * this->square_length_m) / 2.0;
+            this->offset_board = (cv::Mat_<double>(3, 1) << half_w, half_h, 0.0);
 //////////////////开启亚像素精度
 
             this->detectorParams = cv::aruco::DetectorParameters::create();
@@ -135,15 +137,15 @@ namespace identify
                 obv_state.pose_valid = true;
                 if(filter_judge > 1)
                 {
-                    obv_state.last_pose.position.x = obv_state.last_pose.position.x * (1 - alpha) + tvec[0] * alpha;
-                    obv_state.last_pose.position.y = obv_state.last_pose.position.y * (1 - alpha) + tvec[1] * alpha;
-                    obv_state.last_pose.position.z = obv_state.last_pose.position.z * (1 - alpha) + tvec[2] * alpha;
+                    obv_state.last_pose.position.x = obv_state.last_pose.position.x * (1 - alpha) + center_tvec[0] * alpha;
+                    obv_state.last_pose.position.y = obv_state.last_pose.position.y * (1 - alpha) + center_tvec[1] * alpha;
+                    obv_state.last_pose.position.z = obv_state.last_pose.position.z * (1 - alpha) + center_tvec[2] * alpha;
                 }
                 else 
                 {
-                    obv_state.last_pose.position.x = tvec[0];
-                    obv_state.last_pose.position.y = tvec[1];
-                    obv_state.last_pose.position.z = tvec[2];
+                    obv_state.last_pose.position.x = center_tvec[0];
+                    obv_state.last_pose.position.y = center_tvec[1];
+                    obv_state.last_pose.position.z = center_tvec[2];
                 }
                 
                 //旋转向量直接转为四元数     AI
@@ -169,6 +171,7 @@ namespace identify
                     temp_value.z = z * s;
                     temp_value.w = std::cos(half_angle);
                 }
+                //滤波
                 if(filter_judge > 1)
                 {
                     double dot = 
@@ -271,6 +274,9 @@ namespace identify
         bool useExtrinsicGuess = false;//上次值的预测开关位
         int filter_judge = 0;////滤波判断位
 
+        cv::Vec3d center_tvec;
+        cv::Mat offset_board;
+
         uint32_t image_width = 0;
         uint32_t image_height = 0;
         cv::Mat camera_matrix = cv::Mat::zeros(3, 3, CV_64F);
@@ -299,15 +305,23 @@ namespace identify
             if (used_point >= 4) 
             {
                 lost_count = 0;
-                useExtrinsicGuess = true;//开启根据上次值的预测
-                cv::drawFrameAxes(i_image, camera_matrix, distortion_coefficients, rvec, tvec, 0.1f);//画坐biao
+                useExtrinsicGuess = true;//开启根据上次值的预测      
+
+                cv::Mat R_mat;
+                cv::Rodrigues(rvec, R_mat); 
+                cv::Mat offset_camera = R_mat * this->offset_board;
+                this->center_tvec[0] = tvec[0] + offset_camera.at<double>(0, 0);
+                this->center_tvec[1] = tvec[1] + offset_camera.at<double>(1, 0);
+                this->center_tvec[2] = tvec[2] + offset_camera.at<double>(2, 0);
+                /////修正坐标原点
+                cv::drawFrameAxes(i_image, camera_matrix, distortion_coefficients, rvec, this->center_tvec, 0.1f);//画坐biao
                 this->temp_image = i_image;  
                 filter_judge++;
                 return true;
             }
             else
             {
-                rclcpp::Time last_time(obv_state.last_pose_stamp);
+                rclcpp::Time last_time(obv_state.last_pose_stamp, RCL_SYSTEM_TIME);
                 rclcpp::Time now_time = this->my_clock->now();       // 计算秒数差值                     
                 double stale_time = (now_time - last_time).seconds();
                 if(stale_time >= 1){stale_time = -10086;}

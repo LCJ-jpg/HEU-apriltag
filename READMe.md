@@ -36,4 +36,4 @@ ros2 launch launch/main.launch.py source:=live \
 
 ## 测试结果
 图片输出卡顿明显，但是不知道是电脑的原因还是代码的原因
-
+中间的码存在漏检的问题
