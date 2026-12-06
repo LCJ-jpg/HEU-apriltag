@@ -118,31 +118,43 @@ namespace identify
         rclcpp::Time had_seen_clock;
         rclcpp::Clock::SharedPtr my_clock;
 
+
+
         void the_image_callback (const sensor_msgs::msg::Image::SharedPtr msg)
         {
             had_seen_clock = this->my_clock->now();
             cv_bridge::CvImagePtr cv_ptr = cv_bridge::toCvCopy(msg, "bgr8");
             cv::Mat the_cvphoto = cv_ptr->image;            
             //obv_state，观测状态消息赋值
-            if(identify_algorithm(the_cvphoto))
+            if(identify_algorithm(the_cvphoto))///////////主要识别算法放在这里做判断条件
             {
                 obv_state.header = msg->header;
                 obv_state.tag_ids = this->marker_id;
                 obv_state.has_last_pose = true;
                 obv_state.input_stale = false;
                 obv_state.pose_valid = true;
-                obv_state.last_pose.position.x = tvec[0];
-                obv_state.last_pose.position.y = tvec[1];
-                obv_state.last_pose.position.z = tvec[2];
-
-                // 2. 用 Eigen 将旋转向量直接转为四元数
+                if(filter_judge > 1)
+                {
+                    obv_state.last_pose.position.x = obv_state.last_pose.position.x * (1 - alpha) + tvec[0] * alpha;
+                    obv_state.last_pose.position.y = obv_state.last_pose.position.y * (1 - alpha) + tvec[1] * alpha;
+                    obv_state.last_pose.position.z = obv_state.last_pose.position.z * (1 - alpha) + tvec[2] * alpha;
+                }
+                else 
+                {
+                    obv_state.last_pose.position.x = tvec[0];
+                    obv_state.last_pose.position.y = tvec[1];
+                    obv_state.last_pose.position.z = tvec[2];
+                }
+                
+                //旋转向量直接转为四元数     AI
+                geometry_msgs::msg::Quaternion temp_value;
                 double angle = cv::norm(rvec);
                 if (angle < 1e-6)
                 {
-                    obv_state.last_pose.orientation.x = 0.0;
-                    obv_state.last_pose.orientation.y = 0.0;
-                    obv_state.last_pose.orientation.z = 0.0;
-                    obv_state.last_pose.orientation.w = 1.0;
+                    temp_value.x = 0.0;
+                    temp_value.y = 0.0;
+                    temp_value.z = 0.0;
+                    temp_value.w = 1.0;
                 }
                 else
                 {
@@ -152,10 +164,49 @@ namespace identify
                     double half_angle = angle / 2.0;
                     double s = std::sin(half_angle);
                     
-                    obv_state.last_pose.orientation.x = x * s;
-                    obv_state.last_pose.orientation.y = y * s;
-                    obv_state.last_pose.orientation.z = z * s;
-                    obv_state.last_pose.orientation.w = std::cos(half_angle);
+                    temp_value.x = x * s;
+                    temp_value.y = y * s;
+                    temp_value.z = z * s;
+                    temp_value.w = std::cos(half_angle);
+                }
+                if(filter_judge > 1)
+                {
+                    double dot = 
+                        temp_value.x * obv_state.last_pose.orientation.x + 
+                        temp_value.y * obv_state.last_pose.orientation.y + 
+                        temp_value.z * obv_state.last_pose.orientation.z + 
+                        temp_value.w * obv_state.last_pose.orientation.w;
+                    if(dot < 0.0)
+                    {
+                        temp_value.x = -temp_value.x;
+                        temp_value.y = -temp_value.y;
+                        temp_value.z = -temp_value.z;
+                        temp_value.w = -temp_value.w;
+                        dot = -dot;
+                    }
+                    obv_state.last_pose.orientation.x = alpha * temp_value.x + (1 - alpha) * obv_state.last_pose.orientation.x; 
+                    obv_state.last_pose.orientation.y = alpha * temp_value.y + (1 - alpha) * obv_state.last_pose.orientation.y;
+                    obv_state.last_pose.orientation.z = alpha * temp_value.z + (1 - alpha) * obv_state.last_pose.orientation.z;
+                    obv_state.last_pose.orientation.w = alpha * temp_value.w + (1 - alpha) * obv_state.last_pose.orientation.w;
+                    double norm = 
+                    std::sqrt(obv_state.last_pose.orientation.x * obv_state.last_pose.orientation.x +
+                              obv_state.last_pose.orientation.y * obv_state.last_pose.orientation.y + 
+                              obv_state.last_pose.orientation.z * obv_state.last_pose.orientation.z + 
+                              obv_state.last_pose.orientation.w * obv_state.last_pose.orientation.w);
+                    if(norm >= 1e-6)
+                    {
+                       obv_state.last_pose.orientation.x /= norm; 
+                       obv_state.last_pose.orientation.y /= norm; 
+                       obv_state.last_pose.orientation.z /= norm; 
+                       obv_state.last_pose.orientation.w /= norm; 
+                    }
+                }
+                else
+                {
+                    obv_state.last_pose.orientation.x = temp_value.x;
+                    obv_state.last_pose.orientation.y = temp_value.y;
+                    obv_state.last_pose.orientation.z = temp_value.z;
+                    obv_state.last_pose.orientation.w = temp_value.w;
                 }
 
                 // 3. 时间
@@ -179,7 +230,7 @@ namespace identify
                 obv_state.input_stale = false;
                 if(obv_state.has_last_pose)
                 {
-                    rclcpp::Time last_time(obv_state.last_pose_stamp);
+                    rclcpp::Time last_time(obv_state.last_pose_stamp , RCL_SYSTEM_TIME);
                     rclcpp::Time now_time = this->my_clock->now();  // 计算秒数差值                      
                     obv_state.pose_age_sec = (now_time - last_time).seconds();
                 }
@@ -217,7 +268,8 @@ namespace identify
         cv::Vec3d rvec, tvec;
         int lost_count = 0;
         cv::Mat temp_image;
-        bool useExtrinsicGuess = false;
+        bool useExtrinsicGuess = false;//上次值的预测开关位
+        int filter_judge = 0;////滤波判断位
 
         uint32_t image_width = 0;
         uint32_t image_height = 0;
@@ -240,14 +292,17 @@ namespace identify
             cv::aruco::drawDetectedMarkers(i_image, corners, this->marker_id);//标出码值      
 
             if(!this->info_in_judge){return false;}//五标定
-            int i = cv::aruco::estimatePoseBoard(
+
+            int used_point = cv::aruco::estimatePoseBoard(
                 corners, this->marker_id, this->cboard, camera_matrix, distortion_coefficients, this->rvec, this->tvec, this->useExtrinsicGuess);
-            if (i >= 4) 
+            
+            if (used_point >= 4) 
             {
                 lost_count = 0;
                 useExtrinsicGuess = true;//开启根据上次值的预测
                 cv::drawFrameAxes(i_image, camera_matrix, distortion_coefficients, rvec, tvec, 0.1f);//画坐biao
                 this->temp_image = i_image;  
+                filter_judge++;
                 return true;
             }
             else
@@ -258,7 +313,12 @@ namespace identify
                 if(stale_time >= 1){stale_time = -10086;}
                 cv::putText(i_image, cv::format("STALE %.2f s", stale_time), cv::Point(600, 400), cv::FONT_HERSHEY_SIMPLEX, 1, cv::Scalar(0, 0, 255));
                 lost_count++;
-                if(lost_count >= 3){useExtrinsicGuess = false;}//关闭根据上次值的预测
+                if(lost_count >= 3)
+                {
+                    useExtrinsicGuess = false;
+                    filter_judge = 0;
+                }
+                //关闭根据上次值的预测,关闭滤波
                 this->temp_image = i_image;                
                 return false;
             }
@@ -277,7 +337,10 @@ namespace identify
             std::memcpy(this->projection_matrix.data, msg->p.data(), 12 * sizeof(double));
         }
 
-    rclcpp::TimerBase::SharedPtr timer_;
+        rclcpp::TimerBase::SharedPtr timer_;//定时检测的的时钟
+
+        const double alpha = 0.4;
+
 
 };
 
