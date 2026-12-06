@@ -54,6 +54,11 @@ ros2 launch camera_frame source.launch.py source:=video \
   camera_info_url:="file://$PWD/config/DA3113952.yaml"
 ```
 
+```bash
+ros2 launch launch/main.launch.py source:=video \
+  video_path:="$PWD/media/test.avi" \
+  camera_info_url:="file://$PWD/config/DA3113952.yaml"
+```
 在自己的 launch 中提供 `source:=video` 和 `source:=live`。视频模式启动回放和识别节点，实车模式直接订阅车端相机话题。两种模式共用一份识别代码。
 
 ## 提交

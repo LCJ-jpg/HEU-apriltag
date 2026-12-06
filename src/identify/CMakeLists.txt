@@ -23,6 +23,11 @@ ament_auto_add_library(identify_component SHARED
     src/get_photo_node.cpp
 )
 
+target_link_libraries(identify_component
+    ${OpenCV_LIBS}
+    opencv_aruco 
+)
+
 rclcpp_components_register_node(
     identify_component
     PLUGIN "identify::GetPhotoNode"

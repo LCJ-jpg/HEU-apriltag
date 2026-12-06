@@ -12,7 +12,9 @@
 
 #include <camera_info_manager/camera_info_manager.hpp>
 #include <cv_bridge/cv_bridge.h>
-#include <opencv2/opencv.hpp>
+#include <opencv2/core.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/calib3d.hpp>
 #include <opencv2/aruco.hpp>
 #include <opencv2/aruco/charuco.hpp>
 #include <rclcpp_components/register_node_macro.hpp>
@@ -73,16 +75,16 @@ namespace identify
             pnp_pub = this->create_publisher<geometry_msgs::msg::PoseStamped>("/recognition/board_pose", qos);
 
 ////////////////////定时器检测超时初始化
-
+            this->my_clock = std::make_shared<rclcpp::Clock>(RCL_SYSTEM_TIME);//防止时钟不匹配
             timer_ = this->create_wall_timer(
                 std::chrono::milliseconds(100), 
                 [this](){
-                    if( ((this->now() - had_seen_clock).seconds()) >= 0.2 )
+                    if( ((this->my_clock->now() - had_seen_clock).seconds()) >= 0.2 )
                     {
                         obv_state.input_stale = true;
                         if(obv_state.has_last_pose)
                         {
-                            rclcpp::Time now_time = this->now();
+                            rclcpp::Time now_time = this->my_clock->now();
                             obv_state.pose_age_sec = (now_time - had_seen_clock).seconds(); // 计算秒数差值
                             obv_state_pub->publish(obv_state);
                         }
@@ -114,10 +116,11 @@ namespace identify
         rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr pnp_pub;
 
         rclcpp::Time had_seen_clock;
+        rclcpp::Clock::SharedPtr my_clock;
 
         void the_image_callback (const sensor_msgs::msg::Image::SharedPtr msg)
         {
-            had_seen_clock = this->now();
+            had_seen_clock = this->my_clock->now();
             cv_bridge::CvImagePtr cv_ptr = cv_bridge::toCvCopy(msg, "bgr8");
             cv::Mat the_cvphoto = cv_ptr->image;            
             //obv_state，观测状态消息赋值
@@ -157,8 +160,8 @@ namespace identify
 
                 // 3. 时间
                 obv_state.last_pose_stamp = msg->header.stamp;
-                rclcpp::Time last_time(obv_state.last_pose_stamp);
-                rclcpp::Time now_time = this->now();
+                rclcpp::Time last_time(obv_state.last_pose_stamp,  RCL_SYSTEM_TIME);
+                rclcpp::Time now_time = this->my_clock->now();
                 
                 // 计算秒数差值
                 obv_state.pose_age_sec = (now_time - last_time).seconds();
@@ -177,8 +180,7 @@ namespace identify
                 if(obv_state.has_last_pose)
                 {
                     rclcpp::Time last_time(obv_state.last_pose_stamp);
-                    rclcpp::Time now_time = this->now();            
-                    // 计算秒数差值
+                    rclcpp::Time now_time = this->my_clock->now();  // 计算秒数差值                      
                     obv_state.pose_age_sec = (now_time - last_time).seconds();
                 }
             }        
@@ -244,13 +246,14 @@ namespace identify
             {
                 lost_count = 0;
                 useExtrinsicGuess = true;//开启根据上次值的预测
-                cv::drawFrameAxes(i_image, camera_matrix, distortion_coefficients, rvec, tvec, 0.1f);//画坐biao 
+                cv::drawFrameAxes(i_image, camera_matrix, distortion_coefficients, rvec, tvec, 0.1f);//画坐biao
+                this->temp_image = i_image;  
                 return true;
             }
             else
             {
                 rclcpp::Time last_time(obv_state.last_pose_stamp);
-                rclcpp::Time now_time = this->now();       // 计算秒数差值                     
+                rclcpp::Time now_time = this->my_clock->now();       // 计算秒数差值                     
                 double stale_time = (now_time - last_time).seconds();
                 if(stale_time >= 1){stale_time = -10086;}
                 cv::putText(i_image, cv::format("STALE %.2f s", stale_time), cv::Point(600, 400), cv::FONT_HERSHEY_SIMPLEX, 1, cv::Scalar(0, 0, 255));
@@ -274,15 +277,9 @@ namespace identify
             std::memcpy(this->projection_matrix.data, msg->p.data(), 12 * sizeof(double));
         }
 
-
-rclcpp::TimerBase::SharedPtr timer_;
-
-
-
+    rclcpp::TimerBase::SharedPtr timer_;
 
 };
-
-
 
 std::shared_ptr<rclcpp::Node> make_source_node(const rclcpp::NodeOptions &options)
 {

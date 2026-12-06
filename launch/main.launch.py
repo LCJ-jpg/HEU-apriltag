@@ -2,17 +2,24 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from launch import LaunchDescription
 
 
 def start_source(context):
     if LaunchConfiguration('source').perform(context) == 'live':
-        return []
+        return [Node(
+            package='identify',
+            namespace='',
+            executable='get_photo',
+            output='screen',
+        ) ]
 
     video_path = LaunchConfiguration('video_path').perform(context)
     if not video_path:
         raise RuntimeError('Set video_path to the video file when using source:=video.')
 
-    return [Node(
+    return[
+    Node(
         package='camera_frame',
         executable='camera_source_node',
         output='screen',
@@ -20,9 +27,13 @@ def start_source(context):
             'video_path': ParameterValue(video_path, value_type=str),
             'camera_info_url': ParameterValue(
                 LaunchConfiguration('camera_info_url'), value_type=str),
-            'loop': ParameterValue(LaunchConfiguration('loop'), value_type=bool),
-        }],
-    )]
+            'loop': ParameterValue(LaunchConfiguration('loop'), value_type=bool),}]      
+        ),
+    Node(
+        package='identify',
+        executable='get_photo',
+        output='screen',
+        )]
 
 
 def generate_launch_description():
